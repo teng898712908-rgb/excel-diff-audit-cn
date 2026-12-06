@@ -1,0 +1,561 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>两表对账</title>
+<style>
+:root{color-scheme:light;--ink:#172c32;--quiet:#496168;--paper:#f2f6f5;--white:#fff;--line:#cedcd9;--brand:#086558;--soft:#e3f3ee;--red:#9b3d35;--orange:#795219}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.6 system-ui,"PingFang SC","Microsoft YaHei",sans-serif}
+main{max-width:1200px;margin:auto;padding:52px 36px 72px}
+h1,h2,p{margin:0}
+h1{font-size:clamp(36px,6vw,54px);letter-spacing:-.06em;line-height:1.12}
+h2{font-size:22px;letter-spacing:-.025em;line-height:1.3}
+header{margin-bottom:32px;display:flex;align-items:center;gap:20px}
+header p{color:var(--quiet);margin-top:8px}
+.mark{width:57px;height:57px;display:grid;place-items:center;background:var(--brand);border-radius:15px;flex:none}
+.mark span{display:block;width:27px;height:23px;border:2px solid white;border-radius:4px;background:linear-gradient(90deg,transparent 42%,white 42% 50%,transparent 50%),linear-gradient(transparent 33%,white 33% 42%,transparent 42% 65%,white 65% 74%,transparent 74%)}
+.panel{background:var(--white);border:1px solid var(--line);border-radius:18px;padding:24px;box-shadow:0 4px 12px #243a3508}
+.uploads{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.upload{background:#f7faf9;border:1px dashed #9ab8b2;border-radius:12px;padding:16px;min-width:0}
+.upload label,.controls label{font-weight:650;display:block;margin-bottom:7px}
+.upload small{color:var(--quiet);display:block;margin-top:8px;font-size:14px;overflow-wrap:anywhere}
+button,select,input{font:inherit;color:inherit}
+input[type=file]{display:block;width:100%;font-size:15px}
+input::file-selector-button,select,button{border:1px solid #abc2bd;border-radius:8px;background:var(--white);padding:7px 11px}
+input::file-selector-button{cursor:pointer;margin-right:9px;color:var(--brand);font-weight:650}
+select{max-width:100%;min-height:42px}
+.upload select{width:100%;margin-top:12px}
+button{min-height:42px;font-weight:650;cursor:pointer}
+button:hover:enabled,input::file-selector-button:hover{background:var(--soft)}
+button.primary{color:white;background:var(--brand);border-color:var(--brand)}
+button.primary:hover:enabled{background:#064f45}
+button:disabled,select:disabled{opacity:.49;cursor:default}
+:focus-visible{outline:3px solid #308f83;outline-offset:3px}
+.controls{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:end;gap:16px;margin-top:19px}
+.controls select{width:100%}
+.tip{color:var(--quiet);margin-top:13px;font-size:14px}
+#notice{margin-top:12px;font-weight:650;color:var(--brand);overflow-wrap:anywhere}
+#notice:empty{display:none}
+#notice.error{color:var(--red)}
+#results{margin-top:24px}
+.result-head,.actions,.pager{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.summary{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;margin:18px 0}
+.summary div{border:1px solid var(--line);border-radius:10px;padding:10px 13px;color:var(--quiet);min-width:0;font-size:14px}
+.summary strong{display:block;font-size:25px;color:var(--ink);font-variant-numeric:tabular-nums}
+.summary div:first-child strong,.new{color:var(--brand)}
+.summary div:nth-child(2) strong,.old{color:var(--red)}
+.summary div:nth-child(3) strong{color:var(--orange)}
+.table-wrap{overflow:auto;border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;min-width:850px;text-align:left}
+th,td{padding:10px 12px;vertical-align:top;border-bottom:1px solid #e1eae7}
+th{background:#edf4f1;font-size:14px;color:var(--quiet);white-space:nowrap}
+td{overflow-wrap:anywhere;white-space:pre-wrap}
+td:nth-child(1),td:nth-child(3),td:nth-child(4){white-space:nowrap}
+td:nth-child(6),td:nth-child(7){min-width:120px}
+tr:last-child td{border-bottom:0}
+td.changed{background:#fff6de}
+td .empty{color:var(--quiet);font-size:14px}
+.pager{justify-content:flex-end;margin-top:11px;font-size:14px;color:var(--quiet)}
+.pager button{min-height:34px;padding:4px 8px}
+#detailNote{margin:10px 0;color:var(--quiet);font-size:14px}
+[hidden]{display:none!important}
+@media(max-width:680px){main{padding:26px 16px 48px}.panel{padding:15px}.uploads{grid-template-columns:1fr}.controls{grid-template-columns:1fr 1fr}.controls button{grid-column:span 2}.summary{grid-template-columns:repeat(3,1fr)}}
+</style>
+</head>
+<body>
+<main>
+<header><div class="mark" aria-hidden="true"><span></span></div><div><h1>两表对账</h1><p>按编号定位两版表格的新增、删除和改动。文件在当前浏览器内处理。</p></div></header>
+<section class="panel" aria-label="导入表格">
+<div class="uploads">
+  <div class="upload"><label for="old">旧表</label><input id="old" type="file" accept=".csv,.xlsx"><select id="oldSheet" aria-label="旧表工作表" hidden></select><small id="oldInfo">选择 CSV 或 XLSX</small></div>
+  <div class="upload"><label for="new">新表</label><input id="new" type="file" accept=".csv,.xlsx"><select id="newSheet" aria-label="新表工作表" hidden></select><small id="newInfo">选择 CSV 或 XLSX</small></div>
+</div>
+<div class="controls">
+  <div><label for="key">主键字段</label><select id="key" disabled><option value="">导入两份表格后选择</option></select></div>
+  <div><label for="secondKey">第二主键（可选）</label><select id="secondKey" disabled><option value="">使用单字段</option></select></div>
+  <button type="button" id="compare" class="primary" disabled>开始对账</button>
+</div>
+<p class="tip">第一行放字段名。若一张订单有多行，可用「订单号 ＋ 行号」定位记录。</p>
+<p id="notice" aria-live="polite"></p>
+</section>
+<section class="panel" id="results" aria-labelledby="resultTitle" hidden>
+  <div class="result-head"><h2 id="resultTitle">差异结果</h2><div class="actions"><select id="filter" aria-label="筛选状态"></select><button type="button" id="export">导出差异 CSV</button></div></div>
+  <div class="summary" id="summary"></div>
+  <p id="detailNote"></p>
+  <div class="table-wrap" tabindex="0" aria-label="差异明细"><table>
+    <thead><tr><th>状态</th><th>主键</th><th>旧表行号</th><th>新表行号</th><th>字段</th><th>旧值</th><th>新值</th><th>说明</th></tr></thead>
+    <tbody id="detail"></tbody>
+  </table></div>
+  <div class="pager" id="pages" hidden><button type="button" id="previous">上一页</button><span id="pageLabel"></span><button type="button" id="next">下一页</button></div>
+</section>
+</main>
+<script>
+"use strict";
+const XML_LIMIT = 64 * 1024 * 1024;
+const STATUS = ["新增", "删除", "改动", "一致", "待核", "列新增", "列删除"];
+const FIELDS = ["状态", "主键", "旧表行号", "新表行号", "字段", "旧值", "新值", "说明"];
+const NUMBER = /^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[Ee][+-]?[0-9]+)?$/;
+const utf8 = new TextDecoder("utf-8", {fatal: true});
+const $ = id => document.getElementById(id);
+const children = (node, label) => node ? Array.from(node.children).filter(item => item.localName === label) : [];
+const child = (node, label) => children(node, label)[0];
+const attr = (node, label) => node.getAttribute(label);
+const rich = node => Array.from(node?.children ?? []).flatMap(item =>
+  item.localName === "t" ? [item] : item.localName === "r" ? children(item,"t") : []
+).map(item => item.textContent).join("");
+
+function zipParts(buffer) {
+  const view = new DataView(buffer);
+  const bytes = new Uint8Array(buffer);
+  const u16 = at => view.getUint16(at, true);
+  const u32 = at => view.getUint32(at, true);
+  let end = buffer.byteLength - 22;
+  const min = Math.max(end - 65535, 0);
+  while (end >= min && (u32(end) !== 0x06054b50 || end + 22 + u16(end + 20) !== bytes.length)) end--;
+  if (end < min) throw Error("无法读取 XLSX 压缩目录。请检查文件是否加密或损坏。");
+  const count = u16(end + 10), start = u32(end + 16);
+  if (u16(end + 4) || u16(end + 6) || u16(end + 8) !== count ||
+      count === 65535 || start + u32(end + 12) > end) {
+    throw Error("暂不支持分卷或 ZIP64 格式的 XLSX。");
+  }
+  const entries = new Map();
+  let at = start;
+  for (let i = 0; i < count; i++) {
+    if (at + 46 > end || u32(at) !== 0x02014b50) throw Error("XLSX 压缩目录损坏。");
+    const flags = u16(at + 8), method = u16(at + 10), checksum = u32(at + 16);
+    const length = u32(at + 20), size = u32(at + 24), offset = u32(at + 42);
+    const nameEnd = at + 46 + u16(at + 28);
+    if (nameEnd > end) throw Error("XLSX 压缩目录损坏。");
+    const name = utf8.decode(bytes.subarray(at + 46, nameEnd));
+    if (entries.has(name)) throw Error("XLSX 中存在重复文件路径。");
+    entries.set(name, {flags, method, checksum, length, size, offset});
+    at = nameEnd + u16(at + 30) + u16(at + 32);
+    if (at > end) throw Error("XLSX 压缩目录损坏。");
+  }
+  const crcTable = Uint32Array.from({length:256}, (_, code) => {
+    for (let bit = 0; bit < 8; bit++) code = (code >>> 1) ^ ((code & 1) ? 0xedb88320 : 0);
+    return code;
+  });
+  function crc(data) {
+    let result = 0xffffffff;
+    for (const byte of data) result = (result >>> 8) ^ crcTable[(result ^ byte) & 255];
+    return (result ^ 0xffffffff) >>> 0;
+  }
+  return async function read(name) {
+    const part = entries.get(name);
+    if (!part) throw Error("XLSX 缺少文件 " + name);
+    const {flags, method, checksum, length, size, offset} = part;
+    if (size > XML_LIMIT) throw Error("单个 XLSX XML 超过 64 MiB，请拆分工作簿。");
+    if (flags & 1) throw Error("请先在 Excel 解密并另存为 XLSX。");
+    if (offset + 30 > start || u32(offset) !== 0x04034b50) throw Error("XLSX 文件块损坏。");
+    const from = offset + 30 + u16(offset + 26) + u16(offset + 28);
+    if (from + length > start) throw Error("XLSX 文件块越界。");
+    const compressed = bytes.subarray(from, from + length);
+    let data = compressed;
+    if (method === 8) {
+      let stream;
+      try { stream = new DecompressionStream("deflate-raw"); }
+      catch { throw Error("此浏览器无法解压 XLSX。请用较新版本的 Edge 或 Chrome，或将表格另存为 CSV。"); }
+      const reader = new Blob([compressed]).stream().pipeThrough(stream).getReader();
+      data = new Uint8Array(size);
+      let read = 0;
+      try {
+        while (true) {
+          const {done, value} = await reader.read();
+          if (done) break;
+          if (read + value.length > size) {
+            await reader.cancel();
+            throw Error("XLSX 解压长度异常。");
+          }
+          data.set(value, read);
+          read += value.length;
+        }
+      } finally { reader.releaseLock(); }
+      if (read !== size) throw Error("XLSX 解压长度异常。");
+    } else if (method !== 0) throw Error("XLSX 使用了不支持的压缩方式。");
+    if (data.length !== size || crc(data) !== checksum) throw Error("XLSX 文件块校验失败。");
+    const encoding = data[0] === 255 && data[1] === 254 ? "utf-16le" :
+                     data[0] === 254 && data[1] === 255 ? "utf-16be" : "utf-8";
+    const xml = new TextDecoder(encoding, {fatal: true}).decode(data);
+    if (/<!DOCTYPE/i.test(xml)) throw Error("XLSX XML 含不支持的文档类型声明。");
+    const doc = new DOMParser().parseFromString(xml, "application/xml");
+    if (doc.getElementsByTagName("parsererror").length) throw Error("XLSX XML 格式不正确。");
+    return doc.documentElement;
+  };
+}
+
+function pathTo(folder, relation) {
+  const raw = attr(relation, "Target") ?? "";
+  if (!raw || /[:\\]/.test(raw) || attr(relation,"TargetMode") === "External") throw Error("XLSX 含无效内部路径。");
+  const result = [];
+  for (const part of (raw.startsWith("/") ? raw.slice(1) : folder + raw).split("/")) {
+    if (part === "..") {
+      if (!result.length) throw Error("XLSX 内部路径越界。");
+      result.pop();
+    } else if (part && part !== ".") result.push(part);
+  }
+  if (!result.length) throw Error("XLSX 含空路径。");
+  return result.join("/");
+}
+
+function excelNumber(raw, padding) {
+  if (raw.length > 350 || !NUMBER.test(raw)) throw Error("XLSX 中存在无效数字。");
+  const [coefficient, exponent="0"] = raw.toLowerCase().split("e");
+  const sign = coefficient.startsWith("-") ? "-" : "";
+  const [whole, fraction=""] = coefficient.replace(/^[+-]/, "").split(".");
+  const shift = Number(exponent);
+  if (!Number.isSafeInteger(shift) || Math.abs(shift - fraction.length) > 700) throw Error("XLSX 数字超出可比较范围。");
+  const digits = whole + fraction;
+  const split = whole.length + shift;
+  const left = (split < 0 ? "" : digits.slice(0, split) + "0".repeat(Math.max(0, split - digits.length))).replace(/^0+/, "") || "0";
+  const right = ("0".repeat(Math.max(0, -split)) + digits.slice(Math.max(0, split))).replace(/0+$/, "");
+  if (!right && left === "0") return left.padStart(padding, "0");
+  return right ? sign + left + "." + right : sign + (sign ? left : left.padStart(padding, "0"));
+}
+
+async function workbook(buffer) {
+  const read = zipParts(buffer);
+  const rootRels = await read("_rels/.rels");
+  const office = children(rootRels, "Relationship").find(r => attr(r, "Type")?.endsWith("/officeDocument"));
+  if (!office) throw Error("找不到 XLSX 工作簿。");
+  const path = pathTo("", office);
+  const slash = path.lastIndexOf("/") + 1;
+  const folder = path.slice(0, slash);
+  const rels = children(await read(folder + "_rels/" + path.slice(slash) + ".rels"), "Relationship");
+  const byId = new Map(rels.map(r => [attr(r, "Id"), r]));
+  const optional = async type => {
+    const match = rels.find(r => attr(r, "Type")?.endsWith("/" + type));
+    return match ? read(pathTo(folder, match)) : null;
+  };
+  const [xml, shared, style] = await Promise.all([read(path), optional("sharedStrings"), optional("styles")]);
+  const strings = children(shared, "si").map(rich);
+  const formats = new Map(children(child(style, "numFmts"), "numFmt").map(n => [attr(n,"numFmtId"),attr(n,"formatCode")]));
+  const pad = children(child(style, "cellXfs"),"xf").map(n => {
+    const format = formats.get(attr(n, "numFmtId"));
+    return /^0{1,64}$/.test(format ?? "") ? format.length : 0;
+  });
+  const sheets = new Map();
+  for (const sheet of children(child(xml, "sheets"), "sheet")) {
+    const id = Array.from(sheet.attributes).find(a => a.localName === "id")?.value;
+    const relation = byId.get(id);
+    if (!relation) throw Error("缺少工作表关系。");
+    if (attr(relation,"Type")?.endsWith("/worksheet")) sheets.set(attr(sheet,"name"), pathTo(folder, relation));
+  }
+  if (!sheets.size) throw Error("工作簿中没有可读的数据工作表。");
+  return {sheets: [...sheets.keys()], async table(name) {
+    const xml = await read(sheets.get(name));
+    const rows = new Map();
+    let rowNumber = 0, uncached = 0;
+    for (const row of children(child(xml, "sheetData"), "row")) {
+      rowNumber = Number(attr(row,"r") ?? rowNumber + 1);
+      let position = 0;
+      for (const cell of children(row, "c")) {
+        const address = attr(cell, "r");
+        let n = rowNumber;
+        if (address) {
+          const match = /^([A-Z]{1,3})([1-9][0-9]{0,6})$/i.exec(address);
+          if (!match) throw Error("无效的单元格地址 " + address);
+          position = [...match[1].toUpperCase()].reduce((a, letter) => a * 26 + letter.charCodeAt(0) - 64, 0);
+          n = Number(match[2]);
+        } else position++;
+        if (position > 16384 || !Number.isInteger(n) || n < 1 || n > 1048576) throw Error("单元格地址越界。");
+        const type = attr(cell, "t") ?? "n";
+        const raw = child(cell,"v");
+        const formula = child(cell,"f");
+        let value = raw?.textContent ?? "";
+        if (type === "inlineStr") value = rich(child(cell,"is"));
+        if (type === "s") {
+          if (!/^\d+$/.test(value) || Number(value) >= strings.length) throw Error("XLSX 共享文本索引无效。");
+          value = strings[Number(value)];
+        }
+        if (formula && !raw?.textContent && !["inlineStr","str","s"].includes(type)) {
+          if (!formula.textContent) throw Error(name + "!" + (address || n) + " 缺少公式缓存。请用 Excel 重算并保存。");
+          value = "=" + formula.textContent;
+          uncached++;
+        } else if (type === "b" && value) value = value === "1" ? "TRUE" : "FALSE";
+        else if (type === "n" && value) value = excelNumber(value, pad[Number(attr(cell,"s") ?? 0)] ?? 0);
+        if (value) {
+          if (!rows.has(n)) rows.set(n, new Map());
+          rows.get(n).set(position - 1, value);
+        }
+      }
+    }
+    return tableFrom([...rows].sort((a,b) => a[0] - b[0]), uncached);
+  }};
+}
+
+function parseCsv(source) {
+  let record = [], field = "", state = "start";
+  const rows = [];
+  function putField() { record.push(field); field = ""; state = "start"; }
+  function putRecord() { putField(); rows.push(record); record = []; }
+  for (let i = 0; i < source.length; i++) {
+    const char = source[i];
+    if (state === "quoted") {
+      if (char === '"' && source[i + 1] === '"') { field += '"'; i++; }
+      else if (char === '"') state = "closed";
+      else field += char;
+      continue;
+    }
+    if (char === ",") putField();
+    else if (char === "\r" || char === "\n") {
+      if (char === "\r" && source[i + 1] === "\n") i++;
+      putRecord();
+    } else if (state === "closed") throw Error("CSV 第 " + (rows.length + 1) + " 条记录的引号后有多余字符。");
+    else if (char === '"' && state === "start") state = "quoted";
+    else { field += char; state = "plain"; }
+  }
+  if (state === "quoted") throw Error("CSV 有未闭合的双引号。");
+  if (state !== "start" || field || record.length) putRecord();
+  return rows.map((row, i) => [i + 1, new Map(row.map((value, column) => [column, value]))]);
+}
+
+function tableFrom(rows, uncached=0) {
+  if (!rows.length || rows[0][0] !== 1) throw Error("请把字段名放在第一行。");
+  const raw = rows[0][1];
+  let width = 0;
+  for (const index of raw.keys()) width = Math.max(width, index + 1);
+  const headers = Array.from({length: width}, (_, i) => (raw.get(i) ?? "").trim());
+  while (headers.length && !headers.at(-1)) headers.pop();
+  if (!headers.length || headers.includes("") || new Set(headers).size !== headers.length) throw Error("第一行字段名须齐全且唯一。");
+  const records = [];
+  for (const [number, values] of rows.slice(1)) {
+    if (![...values.values()].some(Boolean)) continue;
+    for (const [index, value] of values) {
+      if (index >= headers.length && value) throw Error("第 " + number + " 行有数据的列缺少表头。");
+    }
+    records.push([number, new Map(headers.map((head, i) => [head, values.get(i) ?? ""]))]);
+  }
+  return {headers, records, uncached};
+}
+
+async function sourceFrom(file) {
+  const buffer = await file.arrayBuffer();
+  if (/\.xlsx$/i.test(file.name)) return workbook(buffer);
+  if (!/\.csv$/i.test(file.name)) throw Error("请选择 CSV 或 XLSX。");
+  let text;
+  try { text = utf8.decode(buffer); }
+  catch { text = new TextDecoder("gb18030", {fatal: true}).decode(buffer); }
+  const table = tableFrom(parseCsv(text));
+  return {sheets: ["CSV"], table: () => table};
+}
+
+function reconcile(oldTable, newTable, keys) {
+  const before = oldTable.headers, after = newTable.headers;
+  const summary = new Map(STATUS.map(status => [status, 0]));
+  const details = [];
+  const add = (kind, key=[], oldRow=null, newRow=null, field="", previous=null, current=null, note="") =>
+    details.push([kind, key, oldRow, newRow, field, previous, current, note]);
+  const count = kind => summary.set(kind, summary.get(kind) + 1);
+  const keyed = table => table.records.map(([number, row]) => {
+    const key = keys.map(field => row.get(field).trim());
+    return {key, number, row, id: JSON.stringify(key)};
+  });
+  const old = keyed(oldTable), newer = keyed(newTable);
+  const duplicated = new Set();
+  for (const rows of [old, newer]) {
+    const seen = new Set();
+    for (const {key, id} of rows) {
+      if (key.every(Boolean) && seen.has(id)) duplicated.add(id);
+      seen.add(id);
+    }
+  }
+  function unique(rows, isOld) {
+    const index = new Map();
+    for (const item of rows) {
+      const {key, number, id} = item;
+      const empty = !key.every(Boolean);
+      if (empty || duplicated.has(id)) {
+        count("待核");
+        add("待核", key, isOld ? number : null, isOld ? null : number, "", null, null,
+            empty ? "主键有空值" : "主键在至少一侧重复");
+      } else index.set(id, item);
+    }
+    return index;
+  }
+  const a = unique(old,true), b = unique(newer,false);
+  const beforeFields = new Set(before), afterFields = new Set(after), keyFields = new Set(keys);
+  const common = before.filter(field => afterFields.has(field) && !keyFields.has(field));
+  for (const [headers, other, status] of [[before, afterFields, "列删除"], [after, beforeFields, "列新增"]]) {
+    for (const field of headers.filter(field => !other.has(field))) {
+      count(status);
+      add(status, [], null, null, field);
+    }
+  }
+  let changedCells = 0;
+  for (const id of new Set([...a.keys(), ...b.keys()])) {
+    const prev = a.get(id), curr = b.get(id);
+    const key = (prev ?? curr).key;
+    if (!prev || !curr) {
+      const status = prev ? "删除" : "新增";
+      count(status);
+      const fields = (prev ? before : after).filter(field => !keyFields.has(field));
+      for (const field of fields.length ? fields : [""]) add(status, key, prev?.number, curr?.number, field, prev?.row.get(field), curr?.row.get(field));
+      continue;
+    }
+    const changed = common.filter(field => prev.row.get(field) !== curr.row.get(field));
+    count(changed.length ? "改动" : "一致");
+    changedCells += changed.length;
+    for (const field of changed) add("改动", key, prev.number, curr.number, field, prev.row.get(field), curr.row.get(field));
+  }
+  return {summary, details, changedCells};
+}
+
+const keyText = key => key.length > 1 ? JSON.stringify(key) : key[0] ?? "";
+const safeCsv = value => {
+  let result = String(value ?? "");
+  if (/^[\t\r\n]|^[\s\ufeff]*[=+@-]/.test(result) && !NUMBER.test(result)) result = "'" + result;
+  return '"' + result.replaceAll('"','""') + '"';
+};
+const makeCsv = details => "\ufeff" + [FIELDS, ...details.map(row => [row[0], keyText(row[1]), ...row.slice(2)])]
+  .map(row => row.map(safeCsv).join(",")).join("\r\n") + "\r\n";
+
+const state = {old:{}, new:{}, result:null, page:0};
+const PAGE_SIZE = 80;
+function notice(message="", error=false) {
+  $("notice").textContent = message;
+  $("notice").classList.toggle("error", error);
+}
+function options(select, values, prompt) {
+  select.replaceChildren(new Option(prompt,""), ...values.map(value => new Option(value,value)));
+}
+function invalidate() {
+  if (state.result) notice();
+  state.result = null;
+  $("results").hidden = true;
+}
+function refreshKeys(keep=false) {
+  const common = state.old.table && state.new.table ? state.old.table.headers.filter(h => state.new.table.headers.includes(h)) : [];
+  const previous = $("key").value, second = $("secondKey").value;
+  options($("key"), common, common.length ? "请选择主键" : "暂无可用主键");
+  if (keep && common.includes(previous)) $("key").value = previous;
+  else if (common.length) $("key").value = common.find(h => /^(订单号|采购单号|单号|编号|物料编码|SKU|ID)$/i.test(h)) ?? "";
+  $("key").disabled = !common.length;
+  const rest = common.filter(h => h !== $("key").value);
+  options($("secondKey"), rest, "使用单字段");
+  if (keep && rest.includes(second)) $("secondKey").value = second;
+  $("secondKey").disabled = !$("key").value || !rest.length;
+  $("compare").disabled = !$("key").value;
+  if (state.old.table && state.new.table && !common.length) notice("两表找不到同名字段。请在副本里统一主键列名。", true);
+}
+
+async function loadSide(side, changeSheet=false) {
+  const form = $(side), list = $(side+"Sheet"), info = $(side+"Info");
+  const item = state[side];
+  const request = Symbol();
+  item.request = request;
+  item.table = null;
+  invalidate();
+  notice();
+  refreshKeys(true);
+  if (!changeSheet) {
+    item.source = null;
+    list.hidden = true;
+  }
+  if (!form.files.length) {
+    info.textContent = "选择 CSV 或 XLSX";
+    return;
+  }
+  const file = form.files[0];
+  info.textContent = "正在读取 " + file.name;
+  try {
+    if (!changeSheet) {
+      const source = await sourceFrom(file);
+      if (item.request !== request) return;
+      item.source = source;
+      list.replaceChildren(...source.sheets.map(name => new Option(name,name)));
+      list.hidden = /\.csv$/i.test(file.name);
+    }
+    const table = await item.source.table(list.value);
+    if (item.request !== request) return;
+    item.table = table;
+    info.textContent = table.records.length + " 条数据 · " + table.headers.length + " 列" +
+      (table.uncached ? " · " + table.uncached + " 处缺缓存，按公式文本比较" : "");
+  } catch (error) {
+    if (item.request !== request) return;
+    info.textContent = "读取失败：" + error.message;
+    notice((side === "old" ? "旧表" : "新表") + "：" + error.message, true);
+  }
+  refreshKeys();
+}
+
+function renderDetails() {
+  const {details} = state.result;
+  const filter = $("filter").value;
+  const visible = filter ? details.filter(row => row[0] === filter) : details;
+  const start = state.page * PAGE_SIZE;
+  const rows = visible.slice(start, start + PAGE_SIZE);
+  const body = $("detail");
+  body.replaceChildren();
+  for (const row of rows) {
+    const tr = body.insertRow();
+    const values = [row[0], keyText(row[1]), ...row.slice(2)];
+    values.forEach((value, i) => {
+      const cell = tr.insertCell();
+      if ((i === 5 || i === 6) && value === "") {
+        const empty = document.createElement("span"); empty.className = "empty"; empty.textContent = "（空）";
+        cell.append(empty);
+      } else cell.textContent = value ?? "—";
+      if (row[0] === "改动" && (i === 5 || i === 6)) cell.className = "changed";
+      if (i === 0 && row[0] === "新增") cell.className = "new";
+      if (i === 0 && row[0] === "删除") cell.className = "old";
+    });
+  }
+  if (!rows.length) {
+    const cell = body.insertRow().insertCell();
+    cell.colSpan = FIELDS.length;
+    cell.textContent = visible.length ? "当前页没有明细。" : "当前筛选没有差异明细。";
+  }
+  $("pages").hidden = visible.length <= PAGE_SIZE;
+  $("previous").disabled = state.page === 0;
+  $("next").disabled = start + PAGE_SIZE >= visible.length;
+  $("pageLabel").textContent = (state.page + 1) + " / " + Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+}
+for (const side of ["old","new"]) {
+  $(side).addEventListener("change", () => loadSide(side));
+  $(side+"Sheet").addEventListener("change", () => loadSide(side,true));
+}
+$("key").addEventListener("change", () => { invalidate(); refreshKeys(true); });
+$("secondKey").addEventListener("change", invalidate);
+$("compare").addEventListener("click", () => {
+  const keys = [$("key").value, $("secondKey").value].filter(Boolean);
+  const {table: old} = state.old, {table: newer} = state.new;
+  if (!old || !newer || !keys.length) return;
+  state.result = reconcile(old, newer, keys);
+  state.page = 0;
+  const {summary, details, changedCells} = state.result;
+  $("summary").replaceChildren(...STATUS.slice(0,5).map(status => {
+    const box = document.createElement("div"), number = document.createElement("strong");
+    number.textContent = summary.get(status);
+    box.append(number, ({
+      "新增":"新增记录","删除":"删除记录","改动":"改动记录","一致":"共同列一致","待核":"待核行"
+    })[status]);
+    return box;
+  }));
+  options($("filter"), STATUS.filter(status => status !== "一致" && summary.get(status)), "全部明细");
+  $("detailNote").textContent = "共同字段改动 " + changedCells + " 格。列新增 " + summary.get("列新增") +
+    " 个，列删除 " + summary.get("列删除") + " 个。";
+  $("export").disabled = !details.length;
+  $("results").hidden = false;
+  renderDetails();
+  notice("对账完成");
+});
+$("filter").addEventListener("change", () => { state.page = 0; renderDetails(); });
+$("previous").addEventListener("click", () => { state.page--; renderDetails(); });
+$("next").addEventListener("click", () => { state.page++; renderDetails(); });
+$("export").addEventListener("click", () => {
+  const link = document.createElement("a");
+  const url = URL.createObjectURL(new Blob([makeCsv(state.result.details)], {type:"text/csv;charset=utf-8"}));
+  link.href = url;
+  link.download = "两表差异.csv";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+});
+</script>
+</body>
+</html>
